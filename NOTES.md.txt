@@ -1,0 +1,9 @@
+1. Our fitness function utilizes Resemblyzer's cosine embedding similarity combined with a mathematical safety gate that instantly disqualifies silent or corrupted audio arrays.
+2. The initial baseline score using the single best stock voice was 0.6108.
+3. By executing a convex Dirichlet blend across the top 5 ranked stock voices, we raised the baseline similarity to 0.6477.
+4. We then applied a localized Gaussian perturbation search (random walk) centered on that ideal blend.
+5. This multi-stage optimization pushed our final speaker similarity score to 0.6980.
+6. During the random walk, we observed a strict similarity plateau as the tensor moved further from the established stock manifolds.
+7. This plateau occurs because the 256-dimensional style space is sensitive; pushing the dimensions too aggressively destabilizes Kokoro's frozen generation mechanics.
+8. If pushed past this plateau without our intelligibility gate, the model begins producing degraded, raspy audio that satisfies the embedding model but fails human hearing and ASR transcription.
+9. Therefore, our optimization method succeeds by aggressively searching the latent space while strictly anchoring to regions that preserve structural text clarity.

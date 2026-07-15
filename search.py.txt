@@ -1,0 +1,100 @@
+import argparse
+import torch
+import numpy as np
+import synth
+import similarity as sim
+import os
+
+def calculate_fitness(voice_tensor, text, target_emb):
+    """Generates audio and returns the similarity score, guarding against corruption."""
+    wav = synth.synthesize(text, voice_tensor)
+    
+    # Intelligibility/Corruption Gate: If the audio is silent or contains NaNs, it's broken.
+    if np.max(np.abs(wav)) < 1e-4 or np.isnan(wav).any():
+        return -1.0 
+        
+    return sim.similarity_to_target(wav, target_emb)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--reference_dir", required=True)
+    ap.add_argument("--text", default="This is a short test sentence for fast evaluation.")
+    ap.add_argument("--out", default="voice.pt")
+    ap.add_argument("--blend_iters", type=int, default=50, help="Number of random blends to try")
+    ap.add_argument("--walk_iters", type=int, default=150, help="Number of perturbation steps")
+    args = ap.parse_args()
+
+    print(">> Loading target embeddings and stock voices...")
+    target = sim.target_embedding(args.reference_dir)
+    voices = synth.stock_voices()
+    
+    # --- STEP 1: Fast Ranking ---
+    print("\n>> PHASE 1: Ranking stock voices...")
+    scores = []
+    for name, v in voices.items():
+        score = calculate_fitness(v, args.text, target)
+        scores.append((score, name, v))
+    scores.sort(key=lambda x: x[0], reverse=True)
+    
+    top_5_voices = [v for _, _, v in scores[:5]]
+    best_stock_score = scores[0][0]
+
+    # --- STEP 2: Convex Blend Search ---
+    print("\n>> PHASE 2: Convex Blend Search (Top 5 voices)...")
+    best_blend_tensor = top_5_voices[0].clone()
+    best_blend_score = best_stock_score
+
+    for i in range(args.blend_iters):
+        # Generate random weights that sum to 1.0
+        weights = np.random.dirichlet(np.ones(5))
+        
+        blended_tensor = torch.zeros_like(top_5_voices[0])
+        for w, t in zip(weights, top_5_voices):
+            blended_tensor += w * t
+            
+        score = calculate_fitness(blended_tensor, args.text, target)
+        if score > best_blend_score:
+            best_blend_score = score
+            best_blend_tensor = blended_tensor.clone()
+            print(f"  [Blend {i+1}/{args.blend_iters}] New best blend score: {best_blend_score:.4f}")
+
+    # --- STEP 3: Perturbation Search (Random Walk) ---
+    print("\n>> PHASE 3: Perturbation Search (Local mutations)...")
+    current_tensor = best_blend_tensor.clone()
+    best_final_tensor = current_tensor.clone()
+    best_final_score = best_blend_score
+    
+    lr = 0.05 # Initial step size for mutations
+
+    for i in range(args.walk_iters):
+        # Apply Gaussian noise to the tensor
+        noise = torch.randn_like(current_tensor) * lr
+        candidate = current_tensor + noise
+        
+        score = calculate_fitness(candidate, args.text, target)
+        
+        if score > best_final_score:
+            best_final_score = score
+            best_final_tensor = candidate.clone()
+            current_tensor = candidate.clone() 
+            print(f"  [Walk {i+1}/{args.walk_iters}] Improved! Score: {best_final_score:.4f}")
+        else:
+            # Decay learning rate slightly if we don't find an improvement
+            lr *= 0.99 
+
+    # --- FINAL SAVE ---
+    print(f"\n>> SEARCH COMPLETE.")
+    print(f"Baseline (Best Stock): {best_stock_score:.4f}")
+    print(f"Final Optimized Score: {best_final_score:.4f}")
+    
+    torch.save(best_final_tensor, args.out)
+    print(f"\nSaved best tensor to {args.out}")
+
+    # Generate a final test audio file for the intelligibility gate
+    final_wav = synth.synthesize("The quick brown fox jumps over the lazy dog.", best_final_tensor)
+    import soundfile as sf
+    sf.write("final_test_audio.wav", final_wav, synth.SR)
+    print("Saved 'final_test_audio.wav'. LISTEN TO THIS FILE to ensure it is clear!")
+
+if __name__ == "__main__":
+    main()

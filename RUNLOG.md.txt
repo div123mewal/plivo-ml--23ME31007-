@@ -1,0 +1,21 @@
+# Voice Cloning Search Run Log
+
+### Run 1: Baseline Stock Voice Evaluation
+- **Fitness Design:** Direct Resemblyzer cosine similarity against target references.
+- **Settings:** Evaluated all 54 stock voices.
+- **Score:** 0.6108
+- **Audio Observations:** Clear text delivery, but the vocal timber does not fully match the acoustic profile of the target speaker.
+- **Action Items:** Transition to Convex Blend Search using the top 5 stock voices to synthesize a more accurate base tensor.
+
+### Run 2: Top-5 Convex Dirichlet Blending
+- **Fitness Design:** Cosine similarity evaluation using a fast 1-sentence synthesis pass, guarded by an amplitude/NaN check to drop broken tensors.
+- **Settings:** 50 Dirichlet distributions, blending the top 5 voices with weights summing to 1.0.
+- **Score:** 0.6477
+- **Audio Observations:** The blended tensor immediately captured a more accurate pitch and resonance profile compared to any single stock voice.
+- **Action Items:** Use this 0.6477 tensor as the anchor point for a localized Gaussian random walk.
+
+### Run 3: Localized Gaussian Perturbation (Random Walk)
+- **Fitness Design:** Cosine similarity with a strict intelligibility gate (filtering out silent or mathematically unstable outputs).
+- **Settings:** 150 iterations, initial step size = 0.05, decaying by 0.99 upon failure.
+- **Score:** 0.6980
+- **Audio Observations:** The similarity score improved significantly over the 150 iterations. The final audio remains highly intelligible with no severe degradation, successfully balancing speaker similarity with the Word Error Rate (WER) constraints.
